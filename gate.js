@@ -72,21 +72,70 @@ function paint(t){
 paint(0)
 addEventListener('resize',()=>{if(still.matches)paint(0)})
 function progress(n){
- const value=Math.floor(n)
+ const value=Math.floor(n*10)/10
  if(meter.value===value)return
  meter.value=value;number.textContent=value+'%'
 }
 const enc=new TextEncoder(),text=new TextDecoder(),urls={},pending={}
-async function read(id){
- for(let attempt=0;attempt<3;attempt++){
-   try{
-     const r=await fetch(id)
-     if(!r.ok)throw Error('network '+r.status)
-     return new Uint8Array(await r.arrayBuffer())
-   }catch(error){
-     if(attempt===2)throw error
-     await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)))
+const detail=document.createElement('div'),resume=document.createElement('button')
+detail.style.cssText='font:13px system-ui;color:#d3e4fb;font-variant-numeric:tabular-nums'
+resume.type='button';resume.textContent='继续加载';resume.hidden=true
+resume.style.cssText='width:148px;height:42px;font-size:15px'
+loading.append(detail,resume)
+const paused=new Set()
+function retry(){
+ const waiting=[...paused]
+ paused.clear()
+ resume.hidden=true
+ for(const run of waiting)run()
+}
+resume.onclick=retry
+window.addEventListener('online',retry)
+async function read(id,size=0,onBytes=()=>{}){
+ const data=size?new Uint8Array(size):null
+ let offset=0,failed=0
+ for(;;){
+  const controller=new AbortController()
+  let timer
+  function arm(){
+   clearTimeout(timer)
+   timer=setTimeout(()=>controller.abort(),15000)
+  }
+  try{
+   arm()
+   const r=await fetch(id,{signal:controller.signal,headers:offset?{Range:'bytes='+offset+'-'}:{},cache:failed?'no-cache':'default'})
+   if(!r.ok)throw Error('network '+r.status)
+   if(!data)return new Uint8Array(await r.arrayBuffer())
+   if(r.status===206){
+    const range=r.headers.get('content-range')||''
+    if(!range.startsWith('bytes '+offset+'-')||!range.endsWith('/'+size))throw Error('invalid range')
+   }else offset=0
+   const append=chunk=>{
+    data.set(chunk,offset)
+    offset+=chunk.byteLength
+    onBytes(offset)
+    arm()
    }
+   if(r.body?.getReader){
+    const reader=r.body.getReader()
+    while(offset<size){
+     const {value,done}=await reader.read()
+     if(done)break
+     append(value)
+    }
+   }else append(new Uint8Array(await r.arrayBuffer()))
+   if(offset!==size)throw Error('incomplete download')
+   return data
+  }catch(error){
+   controller.abort()
+   clearTimeout(timer)
+   if(++failed>=3){
+    if(!data)throw error
+    resume.hidden=false
+    await new Promise(resolve=>paused.add(resolve))
+    failed=0
+   }else await new Promise(resolve=>setTimeout(resolve,600*failed))
+  }finally{clearTimeout(timer)}
  }
 }
 function decrypt(key,b,id){
@@ -106,8 +155,8 @@ form.onsubmit=async e=>{
  const files=JSON.parse(text.decode(await decrypt(key,raw.subarray(16),'catalog')))
  phase=2
  const load=f=> pending[f]??=(async()=>{
- const {id,type,gzip}=files[f]
- let b=new Blob([await decrypt(key,await read(id),id)],{type})
+ const {id,type,gzip,size}=files[f]
+ let b=new Blob([await decrypt(key,await read(id,size+28,n=>report(f,n)),id)],{type})
  if(gzip)b=new Blob([await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()],{type})
  urls[f]=URL.createObjectURL(b)
  return b
@@ -115,19 +164,36 @@ form.onsubmit=async e=>{
  const entry=location.pathname.endsWith('/press.html')?'press.html':'index.html'
  const list=Object.keys(files).filter(f=>
    (!f.endsWith('.html') || f===entry) && !f.endsWith('LICENSE') && !f.endsWith('.txt'))
- const total=list.reduce((sum,f)=>sum+files[f].size,0)
+ const total=list.reduce((sum,f)=>sum+files[f].size+28,0)
  list.sort((a,b)=>files[b].size-files[a].size)
- let done=0
+ const received=new Map()
+ let done=0,lastTick=Date.now(),lastPaint=0
+ function updateMeter(){
+  const idle=Math.floor((Date.now()-lastTick)/1000)
+  const mb=(done/1e6).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
+  detail.textContent=mb+(paused.size?' · 部分素材中断，点下方继续':idle>=5?' · 网络较慢，正在等待或重连':'')
+  progress(Math.min(99.9,100*done/total))
+  lastPaint=Date.now()
+ }
+ function report(f,n){
+  done+=n-(received.get(f)||0)
+  received.set(f,n)
+  lastTick=Date.now()
+  if(lastTick-lastPaint>=100)updateMeter()
+ }
+ updateMeter()
+ const ticker=setInterval(updateMeter,500)
  input.blur();form.hidden=true;loading.hidden=false;progress(0)
- const tasks=Array.from({length:6},async()=>{
+ const tasks=Array.from({length:4},async()=>{
  while(list.length){
  const f=list.shift()
  await load(f)
- done+=files[f].size
- progress(99*done/total)
+ report(f,files[f].size+28)
  }
  })
  const results=await Promise.allSettled(tasks)
+ clearInterval(ticker)
+ updateMeter()
  if(results.some(r=>r.status==='rejected'))throw Error('network')
  window.localFile=f=>urls[f.split('?')[0]]
  window.loadGift=(el,f)=>{el.src=window.localFile(f)}
@@ -149,6 +215,7 @@ form.onsubmit=async e=>{
  for(const f of ['memories.js','beat.js','art.js','diandian.js','snow.js','app.js']){
  await new Promise((ok,fail)=>{const s=document.createElement('script');s.onload=ok;s.onerror=fail;s.src=urls[f];document.body.append(s)})
  }
+ detail.textContent="准备就绪"
  progress(100)
  document.body.style.visibility=""
  if(!still.matches)await gate.animate([{opacity:1},{opacity:0}],{duration:420}).finished
