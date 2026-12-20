@@ -99,7 +99,7 @@ form.onsubmit=async e=>{
  let phase=0
  try{
  if(!crypto.subtle||!window.DecompressionStream)throw Error('browser')
- const raw=await read('vault.bin?v=sync7')
+ const raw=await read('vault.bin?v=final8')
  const base=await crypto.subtle.importKey('raw',enc.encode(input.value.trim()),'PBKDF2',false,['deriveKey'])
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:raw.subarray(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
  phase=1
