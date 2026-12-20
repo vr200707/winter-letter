@@ -36,8 +36,8 @@ form.onsubmit=async e=>{
  let phase=0
  try{
  if(!crypto.subtle||!window.DecompressionStream)throw Error('browser')
- const raw=await read('vault.bin?v=touch2')
- const base=await crypto.subtle.importKey('raw',enc.encode(input.value.toLowerCase().replace(/[-\s]/g,'')),'PBKDF2',false,['deriveKey'])
+ const raw=await read('vault.bin?v=letter4')
+ const base=await crypto.subtle.importKey('raw',enc.encode(input.value.trim()),'PBKDF2',false,['deriveKey'])
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:raw.subarray(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
  phase=1
  const files=JSON.parse(text.decode(await decrypt(key,raw.subarray(16),'catalog')))
