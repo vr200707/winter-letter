@@ -22,9 +22,16 @@ function paint(t){
 paint(0)
 const enc=new TextEncoder(),text=new TextDecoder(),urls={},pending={}
 async function read(id){
- const r=await fetch(id)
- if(!r.ok)throw Error('network '+r.status)
- return new Uint8Array(await r.arrayBuffer())
+ for(let attempt=0;attempt<3;attempt++){
+   try{
+     const r=await fetch(id)
+     if(!r.ok)throw Error('network '+r.status)
+     return new Uint8Array(await r.arrayBuffer())
+   }catch(error){
+     if(attempt===2)throw error
+     await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)))
+   }
+ }
 }
 function decrypt(key,b,id){
  return crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12),additionalData:enc.encode(id)},key,b.subarray(12))
@@ -51,34 +58,23 @@ form.onsubmit=async e=>{
  })().catch(e=>{delete pending[f];throw e})
  const entry=location.pathname.endsWith('/press.html')?'press.html':'index.html'
  const list=Object.keys(files).filter(f=>
-   (!f.startsWith('media/') || files[f].type==='video/mp4') &&
    (!f.endsWith('.html') || f===entry) && !f.endsWith('LICENSE') && !f.endsWith('.txt'))
  const total=list.reduce((sum,f)=>sum+files[f].size,0)
  list.sort((a,b)=>files[b].size-files[a].size)
  let done=0
+ status.textContent='正在准备照片和视频  0%'
  const tasks=Array.from({length:6},async()=>{
  while(list.length){
  const f=list.shift()
  await load(f)
  done+=files[f].size
- status.textContent='正在准备雪景  '+Math.floor(done/total*100)+'%'
+ status.textContent='正在准备照片和视频  '+Math.floor(done/total*100)+'%'
  }
  })
  const results=await Promise.allSettled(tasks)
  if(results.some(r=>r.status==='rejected'))throw Error('network')
  window.localFile=f=>urls[f.split('?')[0]]
- window.loadGift=async(el,f)=>{
- if(urls[f]){el.src=urls[f];return}
- await Promise.resolve()
- const note=document.createElement('button')
- note.textContent='加载中…';note.disabled=true
- el.after(note)
- try{
- await load(f)
- if(el.isConnected){el.src=urls[f];if(el.tagName==='VIDEO')el.play().catch(()=>{})}
- note.remove()
- }catch{note.disabled=false;note.textContent='重新加载';note.onclick=()=>{note.remove();window.loadGift(el,f)}}
- }
+ window.loadGift=(el,f)=>{el.src=window.localFile(f)}
  const css=(await (await load('style.css')).text()).replace(/url\(([^)]+)\)/g,(_,f)=>'url('+urls[f]+')')
  const html=(await (await load(entry)).text()).replace(/(?:src|href)="[^"]*"/g,'')
  const doc=new DOMParser().parseFromString(html,'text/html')
