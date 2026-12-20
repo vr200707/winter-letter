@@ -50,7 +50,9 @@ form.onsubmit=async e=>{
  return b
  })().catch(e=>{delete pending[f];throw e})
  const entry=location.pathname.endsWith('/press.html')?'press.html':'index.html'
- const list=Object.keys(files).filter(f=>!f.startsWith('media/')&&(!f.endsWith('.html')||f===entry)&&!f.endsWith('LICENSE')&&!f.endsWith('.txt'))
+ const list=Object.keys(files).filter(f=>
+   (!f.startsWith('media/') || files[f].type==='video/mp4') &&
+   (!f.endsWith('.html') || f===entry) && !f.endsWith('LICENSE') && !f.endsWith('.txt'))
  const total=list.reduce((sum,f)=>sum+files[f].size,0)
  list.sort((a,b)=>files[b].size-files[a].size)
  let done=0
@@ -65,7 +67,9 @@ form.onsubmit=async e=>{
  const results=await Promise.allSettled(tasks)
  if(results.some(r=>r.status==='rejected'))throw Error('network')
  window.localFile=f=>urls[f.split('?')[0]]
- window.loadGift=async(el,f)=>{ await Promise.resolve();
+ window.loadGift=async(el,f)=>{
+ if(urls[f]){el.src=urls[f];return}
+ await Promise.resolve()
  const note=document.createElement('button')
  note.textContent='加载中…';note.disabled=true
  el.after(note)
