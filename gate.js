@@ -131,6 +131,11 @@ async function read(id,size=0,onBytes=()=>{}){
    clearTimeout(timer)
    if(++failed>=3){
     if(!data)throw error
+    if(!gate.isConnected){
+     await new Promise(resolve=>setTimeout(resolve,8000))
+     failed=0
+     continue
+    }
     resume.hidden=false
     await new Promise(resolve=>paused.add(resolve))
     failed=0
@@ -148,7 +153,7 @@ form.onsubmit=async e=>{
  let phase=0
  try{
  if(!crypto.subtle||!window.DecompressionStream)throw Error('browser')
- const raw=await read('vault.bin?v=final8')
+ const raw=await read('vault-fast10.bin')
  const base=await crypto.subtle.importKey('raw',enc.encode(input.value.trim()),'PBKDF2',false,['deriveKey'])
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:raw.subarray(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
  phase=1
@@ -162,8 +167,12 @@ form.onsubmit=async e=>{
  return b
  })().catch(e=>{delete pending[f];throw e})
  const entry=location.pathname.endsWith('/press.html')?'press.html':'index.html'
- const list=Object.keys(files).filter(f=>
+ const all=Object.keys(files).filter(f=>
    (!f.endsWith('.html') || f===entry) && !f.endsWith('LICENSE') && !f.endsWith('.txt'))
+ const direct=entry==='press.html'
+ const piano=all.filter(f=>f.startsWith('stills/') || /^story\/(recital\.mp4|1046\.png|10(6[1-9]|70)\.jpg)$/.test(f))
+ const list=all.filter(f=>!f.startsWith('media/') && (!f.includes('/') || /\.(ttf|woff2)$/.test(f) || direct && piano.includes(f)))
+ const startup=new Set(list)
  const total=list.reduce((sum,f)=>sum+files[f].size+28,0)
  list.sort((a,b)=>files[b].size-files[a].size)
  const received=new Map()
@@ -176,6 +185,7 @@ form.onsubmit=async e=>{
   lastPaint=Date.now()
  }
  function report(f,n){
+  if(!startup.has(f))return
   done+=n-(received.get(f)||0)
   received.set(f,n)
   lastTick=Date.now()
@@ -184,7 +194,7 @@ form.onsubmit=async e=>{
  updateMeter()
  const ticker=setInterval(updateMeter,500)
  input.blur();form.hidden=true;loading.hidden=false;progress(0)
- const tasks=Array.from({length:4},async()=>{
+ const tasks=Array.from({length:6},async()=>{
  while(list.length){
  const f=list.shift()
  await load(f)
@@ -196,7 +206,53 @@ form.onsubmit=async e=>{
  updateMeter()
  if(results.some(r=>r.status==='rejected'))throw Error('network')
  window.localFile=f=>urls[f.split('?')[0]]
- window.loadGift=(el,f)=>{el.src=window.localFile(f)}
+ const songFile='story/recital.mp4'
+ let song,warm
+ const prepared=()=>piano.every(f=>urls[f])
+ window.bindSong=el=>{
+  song=el
+  if(urls[songFile])song.src=urls[songFile]
+ }
+ window.warmPiano=fn=>{
+  if(prepared())fn()
+  else warm=fn
+ }
+ window.pianoReady=button=>{
+  if(prepared())return true
+  button.textContent='片尾加载中…'
+  window.warmPiano(()=>{button.textContent='Press me'})
+  return false
+ }
+ window.loadGift=async(el,f)=>{
+  if(urls[f]){el.src=urls[f];return}
+  const note=document.createElement('span')
+  note.style.cssText='position:absolute;inset:40% 0 auto;text-align:center;color:#999;font:14px system-ui'
+  note.textContent='正在加载…'
+  await Promise.resolve()
+  if(el.isConnected)el.after(note)
+  try{
+   await load(f)
+   note.remove()
+   if(!el.isConnected)return
+   el.src=urls[f]
+   if(el.tagName==='VIDEO')el.play().catch(()=>{})
+  }catch{note.textContent='加载失败，请重新打开礼物'}
+ }
+ async function preload(queue,count){
+  for(let i=0;i<count;i++)void (async()=>{
+   while(queue.length){
+    const f=queue.shift()
+    try{await load(f)}catch{
+     await new Promise(resolve=>setTimeout(resolve,5000))
+     queue.push(f)
+     continue
+    }
+    if(f===songFile)song.src=urls[f]
+    if(warm && prepared()){warm();warm=null}
+   }
+  })()
+ }
+
  const css=(await (await load('style.css')).text()).replace(/url\(([^)]+)\)/g,(_,f)=>'url('+urls[f]+')')
  const html=(await (await load(entry)).text()).replace(/(?:src|href)="[^"]*"/g,'')
  const doc=new DOMParser().parseFromString(html,'text/html')
@@ -214,6 +270,12 @@ form.onsubmit=async e=>{
  document.body.style.visibility="hidden"
  for(const f of ['memories.js','beat.js','art.js','diandian.js','snow.js','app.js']){
  await new Promise((ok,fail)=>{const s=document.createElement('script');s.onload=ok;s.onerror=fail;s.src=urls[f];document.body.append(s)})
+ }
+ if(!direct){
+  const gifts=all.filter(f=>f.startsWith('media/')).sort((a,b)=>files[a].size-files[b].size)
+  preload(gifts.filter(f=>f.endsWith('.jpg')),3)
+  preload(gifts.filter(f=>f.endsWith('.mp4')),2)
+  preload([songFile,...piano.filter(f=>f!==songFile)],1)
  }
  detail.textContent="准备就绪"
  progress(100)
