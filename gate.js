@@ -153,7 +153,7 @@ form.onsubmit=async e=>{
  let phase=0
  try{
  if(!crypto.subtle||!window.DecompressionStream)throw Error('browser')
- const raw=await read('vault-wish13.bin')
+ const raw=await read('vault-storm14.bin')
  const base=await crypto.subtle.importKey('raw',enc.encode(input.value.trim()),'PBKDF2',false,['deriveKey'])
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:raw.subarray(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
  phase=1
@@ -170,7 +170,7 @@ form.onsubmit=async e=>{
  const all=Object.keys(files).filter(f=>
    (!f.endsWith('.html') || f===entry) && !f.endsWith('LICENSE') && !f.endsWith('.txt'))
  const direct=entry==='press.html'
- const piano=all.filter(f=>f.startsWith('stills/') || /^story\/(recital\.mp4|1046\.png|10(6[1-9]|70)\.jpg)$/.test(f))
+ const piano=all.filter(f=>f.startsWith('tickets/') || f.startsWith('stills/') || /^story\/(recital\.mp4|1046\.png|10(6[1-9]|70)\.jpg)$/.test(f))
  const list=all.filter(f=>!f.startsWith('media/') && (!f.includes('/') || /\.(ttf|woff2)$/.test(f) || direct && piano.includes(f)))
  const startup=new Set(list)
  const total=list.reduce((sum,f)=>sum+files[f].size+28,0)
@@ -247,7 +247,7 @@ form.onsubmit=async e=>{
      queue.push(f)
      continue
     }
-    if(f===songFile)song.src=urls[f]
+    if(f===songFile && song)song.src=urls[f]
     if(warm && prepared()){warm();warm=null}
    }
   })()
